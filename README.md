@@ -282,3 +282,6 @@ const newQRContent = qrPay.build();
 */
 
 ```
+
+> Từ phiên bản 1.6.0, `build()` sẽ throw lỗi `QRPayRangeError` thay vì tạo nội dung không hợp lệ
+
