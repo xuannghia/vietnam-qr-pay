@@ -1,9 +1,19 @@
 import { FieldID, QRProvider, VietQRConsumerFieldID, Consumer, AdditionalDataID, Provider, AdditionalData, QRProviderGUID, ProviderFieldID, Merchant, VietQRService, UnreservedFieldID, EVMCoFieldID } from './constants/qr-pay'
 import { crc16ccitt } from './crc16'
+
+export class QRPayRangeError extends Error {
+  public readonly fieldId: string
+
+  constructor(message: string, { fieldId }: { fieldId: string }) {
+    super(message)
+    this.fieldId = fieldId
+  }
+}
+
 export class QRPay {
   isValid = true
-  version: string
-  initMethod: string
+  version: string = '01'
+  initMethod: string = '11'
   provider: Provider
   merchant: Merchant
   consumer: Consumer
@@ -40,8 +50,8 @@ export class QRPay {
   }
 
   public build(): string {
-    const version = QRPay.genFieldData(FieldID.VERSION, this.version ?? '01')
-    const initMethod = QRPay.genFieldData(FieldID.INIT_METHOD, this.initMethod ?? '11')
+    const version = QRPay.genFieldData(FieldID.VERSION, this.version)
+    const initMethod = QRPay.genFieldData(FieldID.INIT_METHOD, this.initMethod)
 
     const guid = QRPay.genFieldData(ProviderFieldID.GUID, this.provider.guid)
 
@@ -70,7 +80,7 @@ export class QRPay {
     const city = QRPay.genFieldData(FieldID.CITY, this.city)
     const zipCode = QRPay.genFieldData(FieldID.ZIP_CODE, this.zipCode)
 
-    const buildNumber = QRPay.genFieldData(AdditionalDataID.BILL_NUMBER, this.additionalData.billNumber)
+    const billNumber = QRPay.genFieldData(AdditionalDataID.BILL_NUMBER, this.additionalData.billNumber)
     const mobileNumber = QRPay.genFieldData(AdditionalDataID.MOBILE_NUMBER, this.additionalData.mobileNumber)
     const storeLabel = QRPay.genFieldData(AdditionalDataID.STORE_LABEL, this.additionalData.store)
     const loyaltyNumber = QRPay.genFieldData(AdditionalDataID.LOYALTY_NUMBER, this.additionalData.loyaltyNumber)
@@ -80,7 +90,7 @@ export class QRPay {
     const purpose = QRPay.genFieldData(AdditionalDataID.PURPOSE_OF_TRANSACTION, this.additionalData.purpose)
     const dataRequest = QRPay.genFieldData(AdditionalDataID.ADDITIONAL_CONSUMER_DATA_REQUEST, this.additionalData.dataRequest)
 
-    const additionalDataContent = buildNumber + mobileNumber + storeLabel + loyaltyNumber + reference + customerLabel + terminal + purpose + dataRequest
+    const additionalDataContent = billNumber + mobileNumber + storeLabel + loyaltyNumber + reference + customerLabel + terminal + purpose + dataRequest
     const additionalData = QRPay.genFieldData(FieldID.ADDITIONAL_DATA, additionalDataContent)
 
     const EVMCoContent = Object.keys(this.EVMCo ?? {}).sort().map(key => QRPay.genFieldData(key, this.EVMCo?.[key])).join('')
@@ -91,7 +101,14 @@ export class QRPay {
     return content + crc
   }
 
-  public static initVietQR (options: { bankBin: string, bankNumber: string, amount?: string, purpose?: string, service?: VietQRService, initMethod?: string }): QRPay {
+  public static initVietQR(options: {
+    bankBin: string,
+    bankNumber: string,
+    amount?: string,
+    purpose?: string,
+    service?: VietQRService,
+    initMethod?: string,
+  }): QRPay {
     const qr = new QRPay()
     // Prioritize using initMethod from options if available; otherwise, automatically determine based on amount (if there is an amount, it's dynamic '12'; if there isn't, it's static '11')
     qr.initMethod = options.initMethod || (options.amount ? '12' : '11')
@@ -106,7 +123,7 @@ export class QRPay {
     return qr
   }
 
-  public static initVNPayQR (options: { 
+  public static initVNPayQR(options: {
     merchantId: string,
     merchantName: string,
     store: string,
@@ -317,9 +334,13 @@ export class QRPay {
   private static genFieldData (id?: string, value?: string): string {
     const fieldId = id ?? ''
     const fieldValue = value ?? ''
-    const idLen = fieldId.length
-    if (idLen !== 2 || fieldValue.length <= 0) return ''
-    const length = `00${fieldValue.length}`.slice(-2)
-    return `${fieldId}${length}${fieldValue}`
+    const length = fieldValue.length
+    if (fieldId.length !== 2 || length === 0) return ''
+    if (length > 99) {
+      const message = `QR field ${fieldId} exceeds the maximum length of 99 characters (got ${length})`
+      throw new QRPayRangeError(message, { fieldId })
+    }
+    const fieldLength = `0${length}`.slice(-2)
+    return `${fieldId}${fieldLength}${fieldValue}`
   }
 }
