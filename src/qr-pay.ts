@@ -10,6 +10,8 @@ export class QRPayRangeError extends Error {
   }
 }
 
+const MAX_CONTENT_LENGTH = 7089 // largest payload a QR code can hold (version 40, level L, numeric mode)
+
 export class QRPay {
   isValid = true
   version: string = '01'
@@ -41,7 +43,7 @@ export class QRPay {
   }
 
   public parse(content: string): void {
-    if (content.length < 4) return this.invalid()
+    if (content.length < 4 || content.length > MAX_CONTENT_LENGTH) return this.invalid()
     // verify CRC
     const crcValid = QRPay.verifyCRC(content)
     if (!crcValid) return this.invalid()
@@ -131,7 +133,7 @@ export class QRPay {
     // additional data
     amount?: string,
     purpose?: string,
-    billNumber?: string 
+    billNumber?: string
     mobileNumber?: string,
     loyaltyNumber?: string,
     reference?: string,
@@ -231,7 +233,8 @@ export class QRPay {
   }
 
   private parseProviderInfo (content: string): void {
-    const { id, value, nextValue } = QRPay.sliceContent(content)
+    const { id, length, value, nextValue } = QRPay.sliceContent(content)
+    if (Number.isNaN(length)) return this.invalid()
     switch (id) {
       case ProviderFieldID.GUID:
         this.provider.guid = value
@@ -256,7 +259,8 @@ export class QRPay {
   }
 
   private parseVietQRConsumer (content: string): void {
-    const { id, value, nextValue } = QRPay.sliceContent(content)
+    const { id, length, value, nextValue } = QRPay.sliceContent(content)
+    if (Number.isNaN(length)) return this.invalid()
     switch (id) {
       case VietQRConsumerFieldID.BANK_BIN:
         this.consumer.bankBin = value
@@ -271,7 +275,8 @@ export class QRPay {
   }
 
   private parseAdditionalData (content: string): void {
-    const { id, value, nextValue } = QRPay.sliceContent(content)
+    const { id, length, value, nextValue } = QRPay.sliceContent(content)
+    if (Number.isNaN(length)) return this.invalid()
     switch (id) {
       case AdditionalDataID.BILL_NUMBER:
         this.additionalData.billNumber = value
@@ -322,6 +327,7 @@ export class QRPay {
   private static sliceContent (content: string): { id: string, length: number, value: string, nextValue: string } {
     const id = content.slice(0, 2)
     const length = Number(content.slice(2, 4))
+    if (!Number.isInteger(length) || length < 0) return { id, length: NaN, value: '', nextValue: '' }
     const value = content.slice(4, 4 + length)
     const nextValue = content.slice(4 + length)
     return { id, length, value, nextValue }
